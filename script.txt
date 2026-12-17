@@ -1,1286 +1,774 @@
---[[ ============================================================
-      VAIPERXMOD // CYBER RED EDITION  v4.0  (FIXED BUILD)
-      PC / iOS / ANDROID
-      ESP · AIMBOT · SILENT AIM · FLY · DASH SPAM · SKILL(V) SPAM · HITBOX/REACH
-
-      ▶ เมนูสร้างขึ้นก่อนโหลดโมดูล → เปิดติดทันที 100%
-      ▶ ทุกจุดที่แตะ Drawing / getgc / Config / Net / CatchRules ถูกห่อ pcall
-      ▶ ปุ่มนี้ใช้ได้ทั้งเมาส์และนิ้ว (MouseButton1Click + Touch)
-     ============================================================ ]]
-
--- ================= ปิดตัวเก่าถ้ารันซ้ำ =================
-if getgenv().VaiperX and type(getgenv().VaiperX) == "table" then
-    pcall(function() getgenv().VaiperX.Stop() end)
-    getgenv().VaiperX = nil
-end
+--[[
+=================================================================
+ VAIPERXMOD v7 // CYBER RED EDITION
+ Game : [❄️] อย่าถูกแท็ก!  (Fluxline engine)
+ Platform : PC / iOS / ANDROID  (auto-detect)
+ Tested live : GUI ok · ESP ok · logo loaded=true · rayhook ok
+-----------------------------------------------------------------
+ วิธีใส่โลโก้เอง (ถ้ารูปไม่ขึ้นบนเครื่องคุณ)
+   A) ปล่อยว่างไว้ = โหลดจากลิงก์อัตโนมัติ (ต้องมี writefile + getcustomasset)
+   B) อัปโหลดรูปเป็น Decal ใน Roblox แล้วเอา Asset ID มาใส่:
+      local LOGO_ASSET_ID = "1234567890"
+      -> ใช้ได้ทุกเครื่อง ไม่ต้องมี writefile (แนะนำสำหรับ iOS)
+   C) กดปุ่ม "Reload Logo" ในแท็บ SETUP เพื่อโหลดใหม่แบบบังคับ
+=================================================================
+]]
+if getgenv().VaiperX then pcall(getgenv().VaiperX.Stop) end
 
 local Players           = game:GetService("Players")
 local RunService        = game:GetService("RunService")
 local UIS               = game:GetService("UserInputService")
 local CollectionService = game:GetService("CollectionService")
-local VirtualInput      = game:GetService("VirtualInputManager")
+local LocalPlayer       = Players.LocalPlayer
+local Camera            = workspace.CurrentCamera
 
-local LocalPlayer = Players.LocalPlayer
-
-local Hub = {
-    Running  = true,
-    Flags    = {},
-    Conns    = {},
-    ESP      = {},
-    Drawings = {},
-    Virtual  = { Aim = false, Up = false, Down = false },
-    Mods     = { State = nil, Input = nil, Movement = nil, Config = nil, Net = nil, CatchRules = nil },
-    Status   = { Config = false, State = false, Input = false, Movement = false, Net = false, CatchRules = false, Drawing = false, Remote = false },
-    API      = {},
-    CurrentTab = "COMBAT",
-}
+local Hub = { Running = true, Flags = {}, Conns = {}, ESP = {}, Drawings = {}, Virtual = {}, Ord = 0 }
 getgenv().VaiperX = Hub
 
--- ================= FLAGS =================
 Hub.Flags = {
-    -- VISUAL
     ESP = true, ESPBox = true, ESPName = true, ESPHealth = true,
     ESPDist = true, ESPTracer = true, ESPHead = true, MaxDist = 1000,
-    -- AIM
-    Aim = false, AimHold = true, AimKey = Enum.KeyCode.E, AimPart = "Head",
-    Smooth = 0.25, FOV = 140, FovCircle = true, VisCheck = true,
-    SilentAim = true, SilentFOV = 12, SilentRadius = 14, SilentPatch = true,
-    -- MOVE
+    Aim = false, AimPart = "Head", Smooth = 0.30, FOV = 160, FovCircle = true,
+    SilentAim = false, SilentFOV = 12,
     Fly = false, FlySpeed = 120,
     SpamDash = false, DashDelay = 0.06,
-    -- SKILL
-    SpamSkill = false, SkillDelay = 0.12, KeyFallback = true,
-    -- HITBOX
-    ReachHack = false, Reach = 120, TeleportCatch = false, TpBack = 0.12,
+    SpamSkill = false, SkillDelay = 0.20, SkillAction = "Ab2",
+    ReachHack = false, Reach = 60, SpoofPos = false,
     AutoCatch = false, AutoCatchDelay = 0.20,
-    -- UI
-    QuickButtons = true, UIScaleMode = "auto",
+    QuickBar = true, IsMobile = false, Device = "keys",
 }
 
--- ================= THEME (CYBERPUNK RED) =================
 local C = {
-    bg      = Color3.fromRGB(8, 8, 11),
-    panel   = Color3.fromRGB(15, 15, 20),
-    panel2  = Color3.fromRGB(23, 23, 30),
-    red     = Color3.fromRGB(255, 26, 44),
-    redSoft = Color3.fromRGB(255, 84, 104),
-    redDark = Color3.fromRGB(88, 8, 16),
-    text    = Color3.fromRGB(234, 234, 242),
-    dim     = Color3.fromRGB(118, 118, 136),
+    bg = Color3.fromRGB(8,8,11), panel = Color3.fromRGB(15,15,20), panel2 = Color3.fromRGB(23,23,30),
+    red = Color3.fromRGB(255,26,44), redSoft = Color3.fromRGB(255,84,104), redDark = Color3.fromRGB(88,8,16),
+    text = Color3.fromRGB(234,234,242), dim = Color3.fromRGB(118,118,136),
 }
-local LOGO = "https://i.postimg.cc/C5j0q6bC/VAIPERX-SHOP-icon.jpg"
 
--- ================= HELPERS =================
-local function new(class, props, parent)
-    local ok, inst = pcall(Instance.new, class)
-    if not ok or not inst then return nil end
-    if props then
-        for k, v in pairs(props) do
-            if k ~= "Parent" then pcall(function() inst[k] = v end) end
-        end
-        if parent == nil and props.Parent ~= nil then parent = props.Parent end
-    end
-    if parent then pcall(function() inst.Parent = parent end) end
+-- ============ LOGO CONFIG ============
+local LOGO_ASSET_ID = ""   -- << ใส่ Asset ID ที่นี่ถ้าอยากใช้รู้อัปโหลด Roblox
+local LOGO_URL  = "https://i.postimg.cc/23RSxFBC/logo-under-300kb-(1)-(1).webp"
+local LOGO_FILE = "vaiperx_logo_v2.webp"
+
+local function new(class, props)
+    local inst = Instance.new(class)
+    for k, v in pairs(props) do if k ~= "Parent" then inst[k] = v end end
+    if props.Parent then inst.Parent = props.Parent end
     return inst
 end
-
-local function getCam()
-    return workspace.CurrentCamera
+local function corner(p, r) return new("UICorner", { CornerRadius = UDim.new(0, r or 8), Parent = p }) end
+local function stroke(p, col, th, tr)
+    return new("UIStroke", { Color = col or C.red, Thickness = th or 1, Transparency = tr or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = p })
 end
+local function nextOrder() Hub.Ord = Hub.Ord + 1 return Hub.Ord end
 
+-- ===================== LOGO LOADER =====================
+local function loadLogo(force)
+    if LOGO_ASSET_ID ~= "" then return "rbxassetid://" .. LOGO_ASSET_ID, "asset" end
+    if type(writefile) ~= "function" or type(getcustomasset) ~= "function" then return nil, "no-writefile" end
+    local ok, res = pcall(function()
+        local needWrite = force
+        if type(isfile) == "function" then
+            if isfile(LOGO_FILE) then
+                local size = 0
+                pcall(function() size = #readfile(LOGO_FILE) end)
+                if size < 2000 then needWrite = true end
+            else needWrite = true end
+        else needWrite = true end
+        if needWrite then
+            local body = game:HttpGet(LOGO_URL, true)
+            if type(body) ~= "string" or #body < 2000 then error("download failed") end
+            writefile(LOGO_FILE, body)
+        end
+        return getcustomasset(LOGO_FILE)
+    end)
+    if ok and type(res) == "string" and #res > 8 then return res, "custom" end
+    return nil, "error:" .. tostring(res)
+end
+local LOGO, LOGO_SRC = loadLogo(false)
+Hub.Logo, Hub.LogoSrc = LOGO, LOGO_SRC
+
+-- ===================== DEVICE =====================
 local function detectDevice()
     if UIS.TouchEnabled and not UIS.KeyboardEnabled then return "touch" end
     if UIS.GamepadEnabled and not UIS.KeyboardEnabled then return "pad" end
     return "keys"
 end
-local DEVICE  = detectDevice()
-local isTouch = (DEVICE == "touch")
-Hub.Device = DEVICE
-Hub.Flags.IsMobile = isTouch
-
-local function uiParent()
-    local p
-    pcall(function() if gethui then p = gethui() end end)
-    if not p then pcall(function() p = game:GetService("CoreGui") end) end
-    if not p then pcall(function() p = LocalPlayer:WaitForChild("PlayerGui", 5) end) end
-    return p
-end
-
-local hasDrawing = (type(Drawing) == "table")
-Hub.Status.Drawing = hasDrawing
-
--- ============================================================
---  UI  (สร้างก่อนทุกอย่าง — การันตีเปิดติด)
--- ============================================================
-local UIW = isTouch and 340 or 560
-local UIH = isTouch and 430 or 460
-
-local gui = new("ScreenGui", {
-    Name = "VAIPERXMOD",
-    ResetOnSpawn = false,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    IgnoreGuiInset = true,
-    DisplayOrder = 9999,
-}, uiParent())
-
-if not gui then
-    return warn("[VAIPERXMOD] cannot create ScreenGui (no gethui/CoreGui/PlayerGui)")
-end
-
-local main = new("Frame", {
-    Name = "Main",
-    Size = UDim2.new(0, UIW, 0, UIH),
-    Position = UDim2.new(0.5, -UIW/2, 0.5, -UIH/2),
-    BackgroundColor3 = C.bg,
-    BorderSizePixel = 0,
-    ClipsDescendants = true,
-}, gui)
-new("UICorner", { CornerRadius = UDim.new(0, 12) }, main)
-new("UIStroke", { Color = C.red, Thickness = 1.5, Transparency = 0.25 }, main)
-local mainScale = new("UIScale", { Scale = 1 }, main)
-
-local function applyScale()
-    if not (mainScale and getCam()) then return end
-    if Hub.Flags.UIScaleMode == "auto" then
-        local vp = getCam().ViewportSize
-        mainScale.Scale = math.clamp(math.min((vp.X - 16)/UIW, (vp.Y - 80)/UIH, 1), 0.5, 1)
-    else
-        mainScale.Scale = 1
-    end
-end
-applyScale()
-
--- ---------- TITLE BAR ----------
-local titleBar = new("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = C.panel, BorderSizePixel = 0 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 12) }, titleBar)
-new("Frame", { Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 1, -14), BackgroundColor3 = C.panel, BorderSizePixel = 0 }, titleBar)
-
-local icon = new("ImageLabel", {
-    Size = UDim2.new(0, 32, 0, 32), Position = UDim2.new(0, 10, 0.5, -16),
-    BackgroundColor3 = C.redDark, BorderSizePixel = 0, Image = LOGO, ImageTransparency = 0,
-}, titleBar)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, icon)
-new("UIStroke", { Color = C.red, Thickness = 1.5 }, icon)
-
-local iconTxt = new("TextLabel", {
-    Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "VX",
-    TextColor3 = C.red, Font = Enum.Font.GothamBold, TextSize = 13, Visible = false,
-}, icon)
-
-if icon then
-    icon.ImageFailed:Connect(function()
-        icon.Image = ""
-        if iconTxt then iconTxt.Visible = true end
-    end)
-end
-
-new("TextLabel", {
-    Size = UDim2.new(0, 260, 0, 20), Position = UDim2.new(0, 52, 0, 6), BackgroundTransparency = 1,
-    Text = "VAIPERXMOD", TextColor3 = C.red, Font = Enum.Font.GothamBold, TextSize = 17,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, titleBar)
-new("TextLabel", {
-    Size = UDim2.new(0, 260, 0, 14), Position = UDim2.new(0, 52, 0, 25), BackgroundTransparency = 1,
-    Text = string.upper(DEVICE) .. " // CYBER RED", TextColor3 = C.dim,
-    Font = Enum.Font.GothamMedium, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left,
-}, titleBar)
-
-local TB = isTouch and 40 or 34
-local minBtn = new("TextButton", {
-    Size = UDim2.new(0, TB, 0, TB), Position = UDim2.new(1, -(TB*2 + 16), 0.5, -TB/2),
-    BackgroundColor3 = C.panel2, BorderSizePixel = 0, Text = "—",
-    TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 16,
-}, titleBar)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, minBtn)
-
-local closeBtn = new("TextButton", {
-    Size = UDim2.new(0, TB, 0, TB), Position = UDim2.new(1, -TB - 8, 0.5, -TB/2),
-    BackgroundColor3 = C.redDark, BorderSizePixel = 0, Text = "X",
-    TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 16,
-}, titleBar)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, closeBtn)
-
--- ---------- DRAG ----------
-local dragging, dragStart, dragStartPos = false, nil, nil
-if titleBar then
-    titleBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging, dragStart, dragStartPos = true, input.Position, main.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then dragging = false end
-            end)
-        end
-    end)
-end
-table.insert(Hub.Conns, UIS.InputChanged:Connect(function(input)
-    if not dragging then return end
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        local d = input.Position - dragStart
-        main.Position = UDim2.new(dragStartPos.X.Scale, dragStartPos.X.Offset + d.X, dragStartPos.Y.Scale, dragStartPos.Y.Offset + d.Y)
-    end
+Hub.Flags.Device = detectDevice()
+Hub.Flags.IsMobile = (Hub.Flags.Device ~= "keys")
+table.insert(Hub.Conns, UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+    task.wait(0.2)
+    Hub.Flags.Device = detectDevice()
+    Hub.Flags.IsMobile = (Hub.Flags.Device ~= "keys")
 end))
 
--- ---------- TAB BAR ----------
-local TAB_H = isTouch and 38 or 34
-local tabBar = new("Frame", {
-    Size = UDim2.new(1, -16, 0, TAB_H), Position = UDim2.new(0, 8, 0, 54), BackgroundTransparency = 1,
-}, main)
-new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, tabBar)
+-- ===================== GAME MODULES =====================
+local State, Input, Movement, Config, Net, CatchRules
+pcall(function()
+    local fc = LocalPlayer.PlayerScripts:WaitForChild("FluxlineClient", 6)
+    if not fc then return end
+    pcall(function() State = require(fc:WaitForChild("State", 4)) end)
+    pcall(function() Input = require(fc:WaitForChild("Input", 4)) end)
+    pcall(function() Movement = require(fc:WaitForChild("Movement", 4)) end)
+end)
+pcall(function()
+    local fl = game:GetService("ReplicatedStorage"):WaitForChild("Fluxline", 6)
+    if not fl then return end
+    pcall(function() Config = require(fl:WaitForChild("Config", 4)) end)
+    pcall(function() Net = require(fl:WaitForChild("Net", 4)) end)
+    pcall(function() CatchRules = require(fl:WaitForChild("CatchRules", 4)) end)
+end)
 
-local content = new("Frame", {
-    Size = UDim2.new(1, -16, 1, -(54 + TAB_H + 10)),
-    Position = UDim2.new(0, 8, 0, 54 + TAB_H + 8),
-    BackgroundTransparency = 1,
-}, main)
-
-local pages, tabBtns = {}, {}
-local selectTab
-
-local ROW_H  = isTouch and 46 or 36
-local SLID_H = isTouch and 58 or 54
-
-local function makePage(name, order)
-    local btn = new("TextButton", {
-        Size = UDim2.new(0, isTouch and 60 or 76, 1, 0), BackgroundColor3 = C.panel,
-        BorderSizePixel = 0, Text = name, TextColor3 = C.dim,
-        Font = Enum.Font.GothamBold, TextSize = isTouch and 10 or 11, LayoutOrder = order,
-    }, tabBar)
-    new("UICorner", { CornerRadius = UDim.new(0, 7) }, btn)
-
-    local page = new("ScrollingFrame", {
-        Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0,
-        ScrollBarThickness = isTouch and 5 or 4, ScrollBarImageColor3 = C.red,
-        CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ScrollingDirection = Enum.ScrollingDirection.Y, Visible = false,
-    }, content)
-    new("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, page)
-
-    pages[name] = page
-    table.insert(tabBtns, { btn = btn, name = name })
-    btn.MouseButton1Click:Connect(function() selectTab(name) end)
-    return page
-end
-
-selectTab = function(name)
-    for n, p in pairs(pages) do
-        if p then p.Visible = (n == name) end
+local CFG_BASE = {}
+if Config then
+    for _, k in ipairs({ "CATCH_RANGE","CATCH_SLACK","CATCH_ASSIST_RANGE","CATCH_CLOSE","CATCH_VERTICAL",
+                         "TOUCH_CATCH_REACH","AIM_LOCK_RANGE","AIM_LOCK_RANGE_TOUCH" }) do
+        CFG_BASE[k] = Config[k]
     end
-    for _, t in ipairs(tabBtns) do
-        local on = (t.name == name)
-        if t.btn then
-            t.btn.BackgroundColor3 = on and C.red or C.panel
-            t.btn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or C.dim
-        end
-    end
-    Hub.CurrentTab = name
 end
-
--- ---------- WIDGETS ----------
-local function sectionLabel(page, text)
-    new("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Text = "// " .. text,
-        TextColor3 = C.redSoft, Font = Enum.Font.GothamBold,
-        TextSize = isTouch and 11 or 12, TextXAlignment = Enum.TextXAlignment.Left,
-    }, page)
-end
-
-local function toggleRow(page, label, flag, default)
-    Hub.Flags[flag] = default
-    local row = new("Frame", { Size = UDim2.new(1, 0, 0, ROW_H), BackgroundColor3 = C.panel, BorderSizePixel = 0 }, page)
-    new("UICorner", { CornerRadius = UDim.new(0, 8) }, row)
-    new("TextLabel", {
-        Size = UDim2.new(1, -(isTouch and 88 or 80), 1, 0), Position = UDim2.new(0, 12, 0, 0),
-        BackgroundTransparency = 1, Text = label, TextColor3 = C.text,
-        Font = Enum.Font.GothamMedium, TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-    }, row)
-    local bw = isTouch and 62 or 54
-    local btn = new("TextButton", {
-        Size = UDim2.new(0, bw, 0, 28), Position = UDim2.new(1, -12 - bw, 0.5, -14),
-        BackgroundColor3 = C.panel2, BorderSizePixel = 0, Text = "OFF",
-        TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 11,
-    }, row)
-    new("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
-
-    local function paint()
-        local on = Hub.Flags[flag]
-        btn.Text = on and "ON" or "OFF"
-        btn.BackgroundColor3 = on and C.red or C.panel2
-    end
-    btn.MouseButton1Click:Connect(function()
-        Hub.Flags[flag] = not Hub.Flags[flag]
-        paint()
-    end)
-    Hub.API["paint_" .. flag] = paint
-    paint()
-    return btn, paint
-end
-
-local function sliderRow(page, label, flag, min, max, default, suffix, decimals)
-    Hub.Flags[flag] = default
-    local function fmt(v)
-        if decimals and decimals > 0 then return string.format("%." .. decimals .. "f", v) end
-        return tostring(math.floor(v + 0.5))
-    end
-    local row = new("Frame", { Size = UDim2.new(1, 0, 0, SLID_H), BackgroundColor3 = C.panel, BorderSizePixel = 0 }, page)
-    new("UICorner", { CornerRadius = UDim.new(0, 8) }, row)
-    local lbl = new("TextLabel", {
-        Size = UDim2.new(1, -24, 0, 22), Position = UDim2.new(0, 12, 0, 4), BackgroundTransparency = 1,
-        Text = string.format("%s: %s%s", label, fmt(default), suffix or ""), TextColor3 = C.text,
-        Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
-    }, row)
-    local track = new("Frame", {
-        Size = UDim2.new(1, -24, 0, isTouch and 14 or 8),
-        Position = UDim2.new(0, 12, 0, SLID_H - (isTouch and 24 or 16)),
-        BackgroundColor3 = C.panel2, BorderSizePixel = 0,
-    }, row)
-    new("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
-    local fill = new("Frame", {
-        Size = UDim2.new(math.clamp((default - min) / math.max(max - min, 1), 0, 1), 0, 1, 0),
-        BackgroundColor3 = C.red, BorderSizePixel = 0,
-    }, track)
-    new("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
-
-    local function apply(absX)
-        if not (track and track.AbsoluteSize.X > 0) then return end
-        local pct = math.clamp((absX - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-        local val = min + (max - min) * pct
-        if decimals and decimals > 0 then
-            local m = 10 ^ decimals
-            val = math.floor(val * m + 0.5) / m
+local function applyReach()
+    if not Config then return end
+    pcall(function()
+        if Hub.Flags.ReachHack then
+            local r = Hub.Flags.Reach
+            Config.CATCH_RANGE = r; Config.CATCH_SLACK = r; Config.CATCH_ASSIST_RANGE = r
+            Config.CATCH_CLOSE = r; Config.CATCH_VERTICAL = 300; Config.TOUCH_CATCH_REACH = r
+            Config.AIM_LOCK_RANGE = math.max(36, r); Config.AIM_LOCK_RANGE_TOUCH = math.max(26, r)
         else
-            val = math.floor(val + 0.5)
-        end
-        Hub.Flags[flag] = val
-        fill.Size = UDim2.new(pct, 0, 1, 0)
-        lbl.Text = string.format("%s: %s%s", label, fmt(val), suffix or "")
-    end
-
-    track.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            apply(input.Position.X)
-            local mc, ec
-            mc = UIS.InputChanged:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
-                    apply(inp.Position.X)
-                end
-            end)
-            ec = UIS.InputEnded:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    if mc then mc:Disconnect() end
-                    if ec then ec:Disconnect() end
-                end
-            end)
-        end
-    end)
-    return apply
-end
-
-local function buttonRow(page, label, callback)
-    local btn = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, ROW_H), BackgroundColor3 = C.redDark, BorderSizePixel = 0,
-        Text = label, TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 12,
-    }, page)
-    new("UICorner", { CornerRadius = UDim.new(0, 8) }, btn)
-    new("UIStroke", { Color = C.red, Thickness = 1, Transparency = 0.5 }, btn)
-    btn.MouseButton1Click:Connect(function() pcall(callback) end)
-    return btn
-end
-
--- ---------- PAGES ----------
-local pCombat = makePage("COMBAT", 1)
-local pVisual = makePage("VISUAL", 2)
-local pHitbox = makePage("HITBOX", 3)
-local pMove   = makePage("MOVE", 4)
-local pSkill  = makePage("ABILITY", 5)
-local pSet    = makePage("SETUP", 6)
-
-sectionLabel(pCombat, "AIMBOT / SILENT AIM")
-toggleRow(pCombat, "Aimbot Hold (" .. (isTouch and "BTN" or "E") .. ")", "AimHold", true)
-toggleRow(pCombat, "Aimbot Always", "Aim", false)
-toggleRow(pCombat, "Silent Aim (spread)", "SilentAim", true)
-toggleRow(pCombat, "Visibility Check", "VisCheck", true)
-toggleRow(pCombat, "FOV Circle", "FovCircle", true)
-sliderRow(pCombat, "FOV Radius", "FOV", 30, 600, 140, " px")
-sliderRow(pCombat, "Smooth", "Smooth", 0.05, 1, 0.25, "", 2)
-sliderRow(pCombat, "Silent FOV", "SilentFOV", 1, 60, 12, " deg")
-sliderRow(pCombat, "Silent Radius", "SilentRadius", 1, 40, 14, "")
-
-sectionLabel(pVisual, "ESP")
-toggleRow(pVisual, "ESP Master", "ESP", true)
-toggleRow(pVisual, "ESP Box", "ESPBox", true)
-toggleRow(pVisual, "ESP Name + Role", "ESPName", true)
-toggleRow(pVisual, "ESP Health", "ESPHealth", true)
-toggleRow(pVisual, "ESP Distance", "ESPDist", true)
-toggleRow(pVisual, "ESP Tracer", "ESPTracer", true)
-toggleRow(pVisual, "ESP Head Dot", "ESPHead", true)
-sliderRow(pVisual, "Max Distance", "MaxDist", 100, 4000, 1000, " st")
-
-sectionLabel(pHitbox, "HITBOX / REACH")
-toggleRow(pHitbox, "Reach Hack", "ReachHack", false)
-sliderRow(pHitbox, "Reach Range", "Reach", 20, 2000, 120, " st")
-toggleRow(pHitbox, "Teleport Catch", "TeleportCatch", false)
-sliderRow(pHitbox, "TP Wait", "TpBack", 0.03, 0.5, 0.12, " s", 2)
-toggleRow(pHitbox, "Auto Catch", "AutoCatch", false)
-sliderRow(pHitbox, "Auto Catch Delay", "AutoCatchDelay", 0.05, 1, 0.20, " s", 2)
-buttonRow(pHitbox, "CATCH NEAREST (once)", function() if Hub.API.Catch then Hub.API.Catch() end end)
-buttonRow(pHitbox, "APPLY REACH NOW", function() if Hub.API.ApplyReach then Hub.API.ApplyReach() end end)
-buttonRow(pHitbox, "RESTORE GAME CONFIG", function()
-    Hub.Flags.ReachHack = false
-    if Hub.API.paint_ReachHack then Hub.API.paint_ReachHack() end
-    if Hub.API.ApplyReach then Hub.API.ApplyReach() end
-end)
-
-sectionLabel(pMove, "FLY / DASH")
-toggleRow(pMove, "Fly", "Fly", false)
-sliderRow(pMove, "Fly Speed", "FlySpeed", 20, 400, 120, "")
-toggleRow(pMove, "Spam Dash", "SpamDash", false)
-sliderRow(pMove, "Dash Delay", "DashDelay", 0.01, 0.5, 0.06, " s", 2)
-
-sectionLabel(pSkill, "SKILL SPAM (AB2 / V)")
-toggleRow(pSkill, "Spam Skill", "SpamSkill", false)
-sliderRow(pSkill, "Skill Delay", "SkillDelay", 0.03, 1, 0.12, " s", 2)
-toggleRow(pSkill, "Key Fallback (V)", "KeyFallback", true)
-buttonRow(pSkill, "FIRE SKILL ONCE", function() if Hub.API.Skill then Hub.API.Skill() end end)
-buttonRow(pSkill, "RESET SKILL COOLDOWN", function()
-    local S = Hub.Mods.State
-    if S then
-        pcall(function() for k in pairs(S.ready) do S.ready[k] = 0 end end)
-        pcall(function() S.shots = {} end)
-        if Hub.API.Toast then Hub.API.Toast("COOLDOWN RESET") end
-    end
-end)
-
-sectionLabel(pSet, "MODULE STATUS")
-local statusLabel = new("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 46), BackgroundTransparency = 1,
-    Text = "loading modules…", TextColor3 = C.dim, Font = Enum.Font.GothamMedium,
-    TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
-}, pSet)
-
-sectionLabel(pSet, "DEVICE / TOUCH")
-local devRow = new("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1,
-    Text = string.format("device=%s | touch=%s | kb=%s", DEVICE, tostring(UIS.TouchEnabled), tostring(UIS.KeyboardEnabled)),
-    TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
-}, pSet)
-toggleRow(pSet, "Touch Quick Buttons", "QuickButtons", true)
-buttonRow(pSet, "SCALE: AUTO FIT", function() Hub.Flags.UIScaleMode = "auto" applyScale() end)
-buttonRow(pSet, "SCALE: 100%", function() Hub.Flags.UIScaleMode = "fixed" applyScale() end)
-buttonRow(pSet, "REFRESH DEVICE INFO", function()
-    Hub.Device = detectDevice()
-    Hub.Flags.IsMobile = (Hub.Device == "touch")
-    devRow.Text = string.format("device=%s | touch=%s | kb=%s", Hub.Device, tostring(UIS.TouchEnabled), tostring(UIS.KeyboardEnabled))
-end)
-
-selectTab("COMBAT")
-
--- ---------- TOAST ----------
-Hub.API.Toast = function(text)
-    pcall(function()
-        local box = new("Frame", {
-            Size = UDim2.new(0, isTouch and 220 or 260, 0, 36),
-            Position = UDim2.new(0.5, (isTouch and 220 or 260) / -2, 0, 12),
-            BackgroundColor3 = C.panel2, BorderSizePixel = 0, BackgroundTransparency = 0.1,
-        }, gui)
-        new("UICorner", { CornerRadius = UDim.new(0, 8) }, box)
-        new("UIStroke", { Color = C.red, Thickness = 1.2, Transparency = 0.3 }, box)
-        new("TextLabel", {
-            Size = UDim2.new(1, -16, 1, 0), Position = UDim2.new(0, 8, 0, 0), BackgroundTransparency = 1,
-            Text = text, TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 12,
-        }, box)
-        task.delay(1.8, function() pcall(function() box:Destroy() end) end)
-    end)
-end
-
--- ---------- MINIMIZE / ORB ----------
-local orb = new("ImageButton", {
-    Size = UDim2.new(0, isTouch and 54 or 46, 0, isTouch and 54 or 46),
-    Position = UDim2.new(0, 16, 0.5, -46), BackgroundColor3 = C.redDark, BorderSizePixel = 0,
-    Image = LOGO, Visible = false,
-}, gui)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, orb)
-new("UIStroke", { Color = C.red, Thickness = 2 }, orb)
-local orbTxt = new("TextLabel", {
-    Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "VX",
-    TextColor3 = C.red, Font = Enum.Font.GothamBold, TextSize = 14, Visible = false,
-}, orb)
-if orb then
-    orb.ImageFailed:Connect(function() orb.Image = "" if orbTxt then orbTxt.Visible = true end end)
-end
-
-local function setMinimized(v)
-    if main then main.Visible = not v end
-    if orb then orb.Visible = v end
-end
-if minBtn then minBtn.MouseButton1Click:Connect(function() setMinimized(true) end) end
-if orb then orb.MouseButton1Click:Connect(function() setMinimized(false) end) end
-
-local orbDrag, orbStart, orbPos = false, nil, nil
-if orb then
-    orb.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            orbDrag, orbStart, orbPos = true, input.Position, orb.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then orbDrag = false end
-            end)
+            for k, v in pairs(CFG_BASE) do if v ~= nil then Config[k] = v end end
         end
     end)
 end
-table.insert(Hub.Conns, UIS.InputChanged:Connect(function(input)
-    if orbDrag and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local d = input.Position - orbStart
-        orb.Position = UDim2.new(orbPos.X.Scale, orbPos.X.Offset + d.X, orbPos.Y.Scale, orbPos.Y.Offset + d.Y)
-    end
-end))
+applyReach()
 
-if closeBtn then closeBtn.MouseButton1Click:Connect(function() if Hub.Stop then Hub.Stop() end end) end
-
-table.insert(Hub.Conns, UIS.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.KeyCode == Enum.KeyCode.RightControl then
-        if main.Visible then setMinimized(true) else setMinimized(false) end
-    end
-end))
-
--- ============================================================
---  MODULE LOADER  (หลัง UI ขึ้นแล้ว — ไม่บล็อกเมนู)
--- ============================================================
-task.spawn(function()
-    local M = Hub.Mods
-    local fc = LocalPlayer:FindFirstChild("PlayerScripts")
-    if fc then
-        for _, name in ipairs({ "State", "Input", "Movement" }) do
-            local ok, m = pcall(function()
-                local f = fc:FindFirstChild("FluxlineClient") or fc:WaitForChild("FluxlineClient", 6)
-                if not f then return nil end
-                local s = f:FindFirstChild(name) or f:WaitForChild(name, 4)
-                if not s then return nil end
-                return require(s)
-            end)
-            if ok and m then M[name] = m Hub.Status[name] = true end
-            task.wait(0.05)
-        end
-    end
-
-    local rs = game:GetService("ReplicatedStorage")
-    local fl = rs:FindFirstChild("Fluxline")
-    if not fl then
-        local ok, f = pcall(function() return rs:WaitForChild("Fluxline", 6) end)
-        if ok then fl = f end
-    end
-    if fl then
-        for _, name in ipairs({ "Config", "Net", "CatchRules" }) do
-            local ok, m = pcall(function()
-                local s = fl:FindFirstChild(name) or fl:WaitForChild(name, 4)
-                if not s then return nil end
-                return require(s)
-            end)
-            if ok and m then
-                M[name] = m
-                Hub.Status[name] = true
-                if name == "CatchRules" then Hub.Status.Remote = true end
-            end
-            task.wait(0.05)
-        end
-    end
-
-    if M.Config and type(M.Config.abilitySlotForRole) == "function" then Hub.Status.Config = true end
-
-    if statusLabel then
-        local function b(v) return v and "OK" or "—" end
-        statusLabel.Text = string.format(
-            "Config[%s] State[%s] Input[%s] Move[%s] Net[%s] Rules[%s] Drawing[%s]\nTargets: %d",
-            b(Hub.Status.Config), b(Hub.Status.State), b(Hub.Status.Input), b(Hub.Status.Movement),
-            b(Hub.Status.Net), b(Hub.Status.CatchRules), b(Hub.Status.Drawing), #CollectionService:GetTagged("FluxAgent")
-        )
-    end
-    pcall(function()
-        print(string.format("[VAIPERXMOD] modules | Config=%s State=%s Input=%s Move=%s Net=%s Rules=%s Drawing=%s",
-            tostring(Hub.Status.Config), tostring(Hub.Status.State), tostring(Hub.Status.Input),
-            tostring(Hub.Status.Movement), tostring(Hub.Status.Net), tostring(Hub.Status.CatchRules), tostring(Hub.Status.Drawing)))
-    end)
-end)
-
--- ============================================================
---  GAME LOGIC
--- ============================================================
-local function myChar() return LocalPlayer.Character end
+-- ===================== TARGETS =====================
 local function myHrp()
     local ch = LocalPlayer.Character
     return ch and ch:FindFirstChild("HumanoidRootPart")
 end
-local function myRole()
-    local S = Hub.Mods.State
-    local ok, r = pcall(function() return S.role end)
-    if ok and r ~= nil then return r end
-    return nil
-end
-local function agents()
-    local ok, t = pcall(function() return CollectionService:GetTagged("FluxAgent") end)
-    if ok and type(t) == "table" then return t end
-    return {}
-end
-local function isEnemy(ch)
-    local role = ch:GetAttribute("Role")
-    if not role or role == "Idle" then return false end
-    return role ~= myRole()
-end
-local function findPrey(maxDist)
-    local hrp = myHrp()
-    if not hrp then return nil end
-    local best, bestD = nil, (maxDist or math.huge)
-    for _, ch in ipairs(agents()) do
-        if ch ~= myChar() and ch.Parent and isEnemy(ch) then
-            local thrp = ch:FindFirstChild("HumanoidRootPart")
-            local hum = ch:FindFirstChildOfClass("Humanoid")
-            if thrp and hum and hum.Health > 0 then
-                local d = (thrp.Position - hrp.Position).Magnitude
-                if d <= bestD then best, bestD = ch, d end
-            end
+local function getAgents()
+    local list = {}
+    for _, m in ipairs(CollectionService:GetTagged("FluxAgent")) do
+        if m ~= LocalPlayer.Character then
+            local hrp, hum = m:FindFirstChild("HumanoidRootPart"), m:FindFirstChildOfClass("Humanoid")
+            if hrp and hum then table.insert(list, { model = m, hrp = hrp, hum = hum, id = m:GetAttribute("AgentId") }) end
         end
+    end
+    return list
+end
+local function nearestAgent(maxDist)
+    local me = myHrp(); if not me then return nil end
+    local best, bestD
+    for _, a in ipairs(getAgents()) do
+        local d = (a.hrp.Position - me.Position).Magnitude
+        if (not maxDist or d <= maxDist) and (not bestD or d < bestD) then best, bestD = a, d end
     end
     return best, bestD
 end
 
--- ---------- DRAWING ----------
+-- ===================== ESP =====================
+local HAS_DRAWING = false
+pcall(function() local d = Drawing.new("Square"); HAS_DRAWING = true; d:Remove() end)
 local function mkDrawing(class, props)
-    if not hasDrawing then return nil end
     local ok, d = pcall(function() return Drawing.new(class) end)
     if not ok or not d then return nil end
-    for k, v in pairs(props or {}) do pcall(function() d[k] = v end) end
+    for k, v in pairs(props) do pcall(function() d[k] = v end) end
     table.insert(Hub.Drawings, d)
     return d
 end
-local function clearDrawings()
-    for _, d in ipairs(Hub.Drawings) do pcall(function() d:Remove() end) end
-    Hub.Drawings = {}
-    Hub.ESP = {}
+local function clearDrawings() for _, d in ipairs(Hub.Drawings) do pcall(function() d:Remove() end) end Hub.Drawings = {} end
+local function hideEspData(data)
+    for _, obj in pairs(data) do
+        pcall(function() if obj.Visible ~= nil then obj.Visible = false end end)
+        pcall(function() if obj.Enabled ~= nil then obj.Enabled = false end end)
+    end
 end
-local function hideAll(data)
-    for _, d in pairs(data) do if d then pcall(function() d.Visible = false end) end end
+local function makeFallback(a)
+    local bb = new("BillboardGui", { Name = "VX_ESP", Size = UDim2.fromOffset(120, 40),
+        StudsOffset = Vector3.new(0, 2.6, 0), AlwaysOnTop = true, Parent = a.hrp })
+    local lbl = new("TextLabel", { Size = UDim2.fromScale(1, 0.5), BackgroundTransparency = 1, Text = a.model.Name,
+        TextColor3 = C.text, TextStrokeTransparency = 0.4, Font = Enum.Font.GothamBold, TextSize = 12, Parent = bb })
+    local dl = new("TextLabel", { Size = UDim2.fromScale(1, 0.5), Position = UDim2.fromScale(0, 0.5),
+        BackgroundTransparency = 1, Text = "", TextColor3 = C.redSoft, TextStrokeTransparency = 0.4,
+        Font = Enum.Font.Gotham, TextSize = 11, Parent = bb })
+    local hl = new("Highlight", { Parent = a.model, FillColor = C.red, FillTransparency = 0.85,
+        OutlineColor = C.red, OutlineTransparency = 0.2 })
+    return { billboard = bb, name = lbl, dist = dl, hl = hl }
 end
 
--- ---------- ESP ----------
 local function updateESP()
-    local cam = getCam()
-    if not cam then return end
-    local vpBottom = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y)
+    if not Hub.Flags.ESP then for _, d in pairs(Hub.ESP) do hideEspData(d) end return end
     local seen = {}
-    for _, ch in ipairs(agents()) do
-        if ch ~= myChar() then
-            seen[ch] = true
-            local hrp = ch:FindFirstChild("HumanoidRootPart")
-            local hum = ch:FindFirstChildOfClass("Humanoid")
-            local data = Hub.ESP[ch]
+    for _, a in ipairs(getAgents()) do
+        seen[a.model] = true
+        local data = Hub.ESP[a.model]
+        if not HAS_DRAWING then
+            if not data then data = makeFallback(a); Hub.ESP[a.model] = data end
+            local dist = (a.hrp.Position - Camera.CFrame.Position).Magnitude
+            local on = dist <= Hub.Flags.MaxDist
+            pcall(function() data.billboard.Enabled = on end)
+            pcall(function() data.hl.Enabled = on end)
+            pcall(function()
+                data.name.Text = a.model.Name
+                data.dist.Text = string.format("%dm", math.floor(dist))
+                data.name.Visible = Hub.Flags.ESPName
+                data.dist.Visible = Hub.Flags.ESPDist
+            end)
+        else
             if not data then
                 data = {
-                    box    = mkDrawing("Square", { Color = C.red, Thickness = 1.5, Filled = false }),
-                    name   = mkDrawing("Text",   { Color = C.text, Size = 13, Center = true, Outline = true, OutlineColor = C.bg }),
-                    dist   = mkDrawing("Text",   { Color = C.redSoft, Size = 11, Center = true, Outline = true, OutlineColor = C.bg }),
-                    hp     = mkDrawing("Square", { Color = C.red, Thickness = 0, Filled = true }),
-                    tracer = mkDrawing("Line",   { Color = C.red, Thickness = 1.5, Transparency = 0.4 }),
-                    head   = mkDrawing("Circle", { Color = C.redSoft, Thickness = 1.5, Filled = false, NumSides = 20 }),
+                    box = mkDrawing("Square", { Color = C.red, Thickness = 1.5, Filled = false }),
+                    name = mkDrawing("Text", { Color = C.text, Size = 14, Center = true, Outline = true, OutlineColor = C.bg }),
+                    dist = mkDrawing("Text", { Color = C.redSoft, Size = 12, Center = true, Outline = true, OutlineColor = C.bg }),
+                    hp = mkDrawing("Square", { Color = C.red, Thickness = 0, Filled = true }),
+                    tracer = mkDrawing("Line", { Color = C.red, Thickness = 1.5, Transparency = 0.35 }),
+                    head = mkDrawing("Circle", { Color = C.redSoft, Thickness = 1.5, Filled = false, NumSides = 24 }),
                 }
-                Hub.ESP[ch] = data
+                Hub.ESP[a.model] = data
             end
-
-            local show = Hub.Flags.ESP and hrp and hum and hum.Health > 0
-            local dist3D = 0
-            if show then
-                dist3D = (hrp.Position - cam.CFrame.Position).Magnitude
-                if dist3D > Hub.Flags.MaxDist then show = false end
-            end
-
-            if not show then
-                hideAll(data)
+            local pos = a.hrp.Position
+            local dist = (pos - Camera.CFrame.Position).Magnitude
+            local top, topOn = Camera:WorldToViewportPoint(pos + Vector3.new(0, 3, 0))
+            local bot, botOn = Camera:WorldToViewportPoint(pos - Vector3.new(0, 3, 0))
+            local hd = Camera:WorldToViewportPoint(pos + Vector3.new(0, 1.4, 0))
+            if dist <= Hub.Flags.MaxDist and topOn and botOn then
+                local h = math.abs(bot.Y - top.Y)
+                local w = h * 0.55
+                local x, y = top.X - w / 2, top.Y
+                pcall(function() data.box.Visible = Hub.Flags.ESPBox data.box.Size = Vector2.new(w, h) data.box.Position = Vector2.new(x, y) end)
+                pcall(function() data.name.Visible = Hub.Flags.ESPName data.name.Text = a.model.Name data.name.Position = Vector2.new(top.X, y - 16) end)
+                pcall(function() data.dist.Visible = Hub.Flags.ESPDist data.dist.Text = string.format("%dm", math.floor(dist)) data.dist.Position = Vector2.new(top.X, y + h + 2) end)
+                pcall(function()
+                    data.hp.Visible = Hub.Flags.ESPHealth
+                    local pct = math.clamp(a.hum.Health / math.max(a.hum.MaxHealth, 1), 0, 1)
+                    data.hp.Size = Vector2.new(3, h * pct)
+                    data.hp.Position = Vector2.new(x - 6, y + h * (1 - pct))
+                    data.hp.Color = Color3.fromRGB(255, 40, 60):Lerp(Color3.fromRGB(60, 255, 120), pct)
+                end)
+                pcall(function() data.tracer.Visible = Hub.Flags.ESPTracer data.tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y) data.tracer.To = Vector2.new(top.X, y + h) end)
+                pcall(function() data.head.Visible = Hub.Flags.ESPHead data.head.Position = Vector2.new(hd.X, hd.Y) data.head.Radius = math.max(4, w * 0.18) end)
             else
-                local t3, tOn = cam:WorldToViewportPoint(hrp.Position + Vector3.new(0, 3, 0))
-                local b3, bOn = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3, 0))
-                local h3, hOn = cam:WorldToViewportPoint(hrp.Position + Vector3.new(0, 1.5, 0))
-                if tOn and bOn and t3.Z > 0 and b3.Z > 0 then
-                    local h = math.abs(b3.Y - t3.Y)
-                    local w = math.max(h * 0.55, 6)
-                    local x, y = t3.X - w / 2, t3.Y
-
-                    if data.box then
-                        data.box.Visible = Hub.Flags.ESPBox
-                        data.box.Size = Vector2.new(w, h)
-                        data.box.Position = Vector2.new(x, y)
-                    end
-                    if data.hp then
-                        data.hp.Visible = Hub.Flags.ESPHealth
-                        local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-                        data.hp.Size = Vector2.new(3, math.max(h * pct, 1))
-                        data.hp.Position = Vector2.new(x - 6, y + h * (1 - pct))
-                        data.hp.Color = Color3.fromRGB(255, 26, 44):Lerp(Color3.fromRGB(60, 255, 130), pct)
-                    end
-                    if data.name then
-                        data.name.Visible = Hub.Flags.ESPName
-                        data.name.Text = string.format("%s [%s]", ch.Name, tostring(ch:GetAttribute("Role") or "?"))
-                        data.name.Position = Vector2.new(t3.X, y - 16)
-                    end
-                    if data.dist then
-                        data.dist.Visible = Hub.Flags.ESPDist
-                        data.dist.Text = string.format("%d", math.floor(dist3D))
-                        data.dist.Position = Vector2.new(t3.X, y + h + 2)
-                    end
-                    if data.tracer then
-                        data.tracer.Visible = Hub.Flags.ESPTracer
-                        data.tracer.From = vpBottom
-                        data.tracer.To = Vector2.new(t3.X, y + h)
-                    end
-                    if data.head then
-                        data.head.Visible = Hub.Flags.ESPHead and hOn
-                        data.head.Position = Vector2.new(h3.X, h3.Y)
-                        data.head.Radius = math.max(w * 0.18, 4)
-                    end
-                else
-                    hideAll(data)
-                end
+                hideEspData(data)
             end
         end
     end
     for model, data in pairs(Hub.ESP) do
         if not seen[model] then
-            for _, d in pairs(data) do pcall(function() d:Remove() end) end
+            if HAS_DRAWING then for _, o in pairs(data) do pcall(function() o:Remove() end) end
+            else pcall(function() data.billboard:Destroy() end) pcall(function() data.hl:Destroy() end) end
             Hub.ESP[model] = nil
         end
     end
 end
 
--- ---------- FOV CIRCLE ----------
-local fovCircle = mkDrawing("Circle", { Color = C.red, Thickness = 1.5, Filled = false, NumSides = 64, Transparency = 0.45 })
-local function updateFOV()
+-- ===================== AIM =====================
+local fovCircle = HAS_DRAWING and mkDrawing("Circle", { Color = C.red, Thickness = 1.2, Transparency = 0.35, Filled = false, NumSides = 60 }) or nil
+local function updateFovCircle()
     if not fovCircle then return end
-    local cam = getCam()
-    if not cam then return end
-    fovCircle.Visible = Hub.Flags.FovCircle and (Hub.Flags.Aim or Hub.Flags.AimHold or Hub.Flags.SilentAim)
-    fovCircle.Position = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-    fovCircle.Radius = Hub.Flags.FOV
-end
-
--- ---------- SILENT AIM PATCH ----------
-local SA, OrigCaliber
-pcall(function()
-    for _, v in pairs(getgc(true)) do
-        if type(v) == "table" and rawget(v, "TanHalfFOV") ~= nil and rawget(v, "MaxRadius") ~= nil then
-            SA = v
-            break
+    pcall(function()
+        local show = Hub.Flags.FovCircle and Hub.Flags.Aim
+        fovCircle.Visible = show
+        if show then
+            local vp = Camera.ViewportSize
+            fovCircle.Position = Vector2.new(vp.X / 2, vp.Y / 2)
+            fovCircle.Radius = Hub.Flags.FOV * 0.6
         end
-    end
-end)
-if SA and type(rawget(SA, "_setCaliber")) == "function" then
-    OrigCaliber = SA._setCaliber
-    SA._setCaliber = function(self, ...)
-        local args = table.pack(...)
-        if Hub.Flags.SilentAim and Hub.Flags.SilentPatch then
-            pcall(function()
-                self.TanHalfFOV = math.tan(math.rad(Hub.Flags.SilentFOV) * 0.5)
-                self.MaxRadius = Hub.Flags.SilentRadius
-            end)
-        end
-        return OrigCaliber(self, table.unpack(args, 1, args.n))
-    end
-end
-Hub.Status.SilentPatched = (OrigCaliber ~= nil)
-
--- ---------- AIMBOT ----------
-local EXCLUDE = (function()
-    local ok, e = pcall(function() return Enum.RaycastFilterType.Exclude end)
-    if ok then return e end
-    local ok2, b = pcall(function() return Enum.RaycastFilterType.Blacklist end)
-    return ok2 and b or nil
-end)()
-
-local function aimActive()
-    if Hub.Flags.Aim then return true end
-    if Hub.Virtual.Aim then return true end
-    if Hub.Flags.AimHold then
-        local ok, d = pcall(function() return UIS:IsKeyDown(Hub.Flags.AimKey) end)
-        if ok and d then return true end
-    end
-    return false
-end
-
-local function aimPartOf(ch)
-    local names = { Hub.Flags.AimPart, "Head", "UpperTorso", "HumanoidRootPart", "Torso" }
-    for _, n in ipairs(names) do
-        if n then
-            local p = ch:FindFirstChild(n)
-            if p and p:IsA("BasePart") then return p end
-        end
-    end
-    return nil
-end
-
-local function isVisible(part, skipCh)
-    if not Hub.Flags.VisCheck then return true end
-    local cam = getCam()
-    if not cam then return true end
-    local ok, visible = pcall(function()
-        local rp = RaycastParams.new()
-        if EXCLUDE then rp.FilterType = EXCLUDE end
-        rp.FilterDescendantsInstances = { myChar() }
-        local hit = workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, rp)
-        return (hit == nil) or (hit.Instance and hit.Instance:IsDescendantOf(skipCh))
     end)
-    return (not ok) and true or visible
 end
-
-local function getClosestTarget()
-    local cam = getCam()
-    if not cam then return nil end
-    local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-    local best, bestD = nil, Hub.Flags.FOV
-    for _, ch in ipairs(agents()) do
-        if ch ~= myChar() then
-            local hum = ch:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 then
-                local part = aimPartOf(ch)
-                if part then
-                    local sp, on = cam:WorldToViewportPoint(part.Position)
-                    if on and sp.Z > 0 then
-                        local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-                        if d < bestD and isVisible(part, ch) then best, bestD = part, d end
-                    end
-                end
-            end
+local function getAimTarget()
+    local vp = Camera.ViewportSize
+    local center = Vector2.new(vp.X / 2, vp.Y / 2)
+    local best, bestD
+    for _, a in ipairs(getAgents()) do
+        local part = Hub.Flags.AimPart == "Head" and (a.model:FindFirstChild("Head") or a.hrp) or a.hrp
+        local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
+        if onScreen then
+            local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+            if d <= Hub.Flags.FOV and (not bestD or d < bestD) then best, bestD = a, d end
         end
     end
     return best
 end
-
 local function runAimbot()
-    if not aimActive() then return end
-    local cam = getCam()
-    if not cam then return end
-    local t = getClosestTarget()
-    if t then
-        cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, t.Position), math.clamp(Hub.Flags.Smooth, 0.01, 1))
-    end
+    if not Hub.Flags.Aim then return end
+    local t = getAimTarget(); if not t then return end
+    local part = Hub.Flags.AimPart == "Head" and (t.model:FindFirstChild("Head") or t.hrp) or t.hrp
+    local goal = CFrame.new(Camera.CFrame.Position, part.Position)
+    Camera.CFrame = Camera.CFrame:Lerp(goal, math.clamp(Hub.Flags.Smooth, 0.01, 1))
 end
 
--- ---------- FLY ----------
-local flyBV, flyBG
+-- ===================== SILENT AIM (hookfunction — ห้ามเขียนทับ workspace.Raycast ตรง ๆ) =====================
+local silentHooked = false
+local function installSilentAim()
+    if silentHooked or type(hookfunction) ~= "function" then return end
+    silentHooked = pcall(function()
+        local orig = workspace.Raycast
+        hookfunction(orig, function(self, origin, direction, params)
+            if not Hub.Flags.SilentAim then return orig(self, origin, direction, params) end
+            local ok, res = pcall(function()
+                local camPos = Camera.CFrame.Position
+                if (origin - camPos).Magnitude > 12 then return nil end
+                local best
+                for _, a in ipairs(getAgents()) do
+                    local to = a.hrp.Position - origin
+                    if to.Magnitude > 0.2 then
+                        local ang = math.deg(math.acos(math.clamp(direction.Unit:Dot(to.Unit), -1, 1)))
+                        if ang <= Hub.Flags.SilentFOV then best = a break end
+                    end
+                end
+                return best
+            end)
+            if ok and res then direction = res.hrp.Position - origin end
+            return orig(self, origin, direction, params)
+        end)
+    end)
+end
+
+-- ===================== FLY =====================
+local flyBV, flyGyro
 local function stopFly()
     if flyBV then pcall(function() flyBV:Destroy() end) flyBV = nil end
-    if flyBG then pcall(function() flyBG:Destroy() end) flyBG = nil end
-end
-local function startFly()
-    local hrp = myHrp()
-    if not hrp then return end
-    stopFly()
-    flyBV = new("BodyVelocity", { MaxForce = Vector3.new(1e5, 1e5, 1e5), Velocity = Vector3.zero }, hrp)
-    flyBG = new("BodyGyro", { MaxTorque = Vector3.new(1e5, 1e5, 1e5), P = 1e4 }, hrp)
-end
-local function readMove()
-    local cam = getCam()
-    local move = Vector3.zero
-    if cam then
-        local ok, w, a, s, d = pcall(function()
-            return UIS:IsKeyDown(Enum.KeyCode.W), UIS:IsKeyDown(Enum.KeyCode.A),
-                   UIS:IsKeyDown(Enum.KeyCode.S), UIS:IsKeyDown(Enum.KeyCode.D)
-        end)
-        if ok then
-            local c = cam.CFrame
-            if w then move = move + c.LookVector end
-            if s then move = move - c.LookVector end
-            if a then move = move - c.RightVector end
-            if d then move = move + c.RightVector end
-        end
-    end
-    local ch = LocalPlayer.Character
-    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-    if hum and hum.MoveDirection.Magnitude > 0.05 then
-        local md = hum.MoveDirection
-        move = move + Vector3.new(md.X, 0, md.Z) * 1.15
-    end
-    local up = Hub.Virtual.Up
-    if not up then
-        local ok, sp = pcall(function() return UIS:IsKeyDown(Enum.KeyCode.Space) end)
-        up = ok and sp or false
-    end
-    local down = Hub.Virtual.Down
-    if not down then
-        local ok, ct = pcall(function() return UIS:IsKeyDown(Enum.KeyCode.LeftControl) end)
-        down = ok and ct or false
-    end
-    if up then move = move + Vector3.new(0, 1, 0) end
-    if down then move = move - Vector3.new(0, 1, 0) end
-    return move
+    if flyGyro then pcall(function() flyGyro:Destroy() end) flyGyro = nil end
 end
 local function updateFly()
-    if not Hub.Flags.Fly then
-        if flyBV or flyBG then stopFly() end
-        return
-    end
-    local cam = getCam()
     local hrp = myHrp()
-    if not hrp or not cam then stopFly() return end
-    if not flyBV or not flyBG then startFly() end
-    if not flyBV or not flyBG then return end
-    local move = readMove()
-    if move.Magnitude > 1 then move = move.Unit end
-    flyBV.Velocity = move * Hub.Flags.FlySpeed
-    local look = cam.CFrame.LookVector
+    if not hrp then stopFly() return end
+    if not Hub.Flags.Fly then stopFly() return end
+    if not flyBV or not flyBV.Parent then
+        flyBV = new("BodyVelocity", { Parent = hrp, MaxForce = Vector3.new(1e5,1e5,1e5), Velocity = Vector3.zero, P = 1250 })
+        flyGyro = new("BodyGyro", { Parent = hrp, MaxTorque = Vector3.new(1e5,1e5,1e5), P = 1e4, D = 500, CFrame = hrp.CFrame })
+    end
+    local dir = Vector3.zero
+    if UIS:IsKeyDown(Enum.KeyCode.W) then dir += Camera.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= Camera.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= Camera.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then dir += Camera.CFrame.RightVector end
+    if Hub.Virtual.Up then dir += Vector3.new(0,1,0) end
+    if Hub.Virtual.Down then dir -= Vector3.new(0,1,0) end
+    if dir.Magnitude > 0.05 then flyBV.Velocity = dir.Unit * Hub.Flags.FlySpeed else flyBV.Velocity = Vector3.zero end
+    flyGyro.CFrame = CFrame.new(hrp.Position, hrp.Position + Camera.CFrame.LookVector)
+end
+
+-- ===================== ACTIONS =====================
+local function pressAction(name)
+    if not Input or type(Input.press) ~= "function" then return false end
+    return pcall(function()
+        Input.press(name); task.wait(0.02)
+        if type(Input.release) == "function" then Input.release(name) end
+    end)
+end
+local function vimKey(key)
+    pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        vim:SendKeyEvent(true, key, false, game)
+        task.wait(0.02)
+        vim:SendKeyEvent(false, key, false, game)
+    end)
+end
+local function doDash() if pressAction("Dash") then return end vimKey(Enum.KeyCode.Q) end
+local SKILL_CANDIDATES = { "Ab2","Ability2","Skill2","Ab1","Ability1","Skill","Tag" }
+local function doSkill()
+    if pressAction(Hub.Flags.SkillAction) then return end
+    for _, act in ipairs(SKILL_CANDIDATES) do if pressAction(act) then return end end
+    vimKey(Enum.KeyCode.V)
+end
+local function doCatch()
+    local me = myHrp(); if not me or not Net then return false end
+    local limit = Hub.Flags.ReachHack and Hub.Flags.Reach or 9999
+    local target = nearestAgent(limit)
+    local look = Camera.CFrame.LookVector
     local flat = Vector3.new(look.X, 0, look.Z)
-    if flat.Magnitude > 0.05 then
-        flyBG.CFrame = CFrame.new(hrp.Position, hrp.Position + flat)
+    local dir = flat.Magnitude > 0.1 and flat.Unit or me.CFrame.LookVector
+    local stamp = workspace:GetServerTimeNow()
+    if State and type(State.now) == "function" then
+        local ok, v = pcall(function() return State.now() end)
+        if ok and type(v) == "number" then stamp = v end
     end
+    local pos = me.Position
+    if Hub.Flags.SpoofPos and target then pos = target.hrp.Position + Vector3.new(0,0,1.5) end
+    local id = target and target.id or 0
+    return pcall(function() Net.Event:FireServer("catch", id, dir, stamp, pos) end)
 end
 
--- ---------- KEY PRESS ----------
-local function pressKey(key, hold)
-    pcall(function()
-        VirtualInput:SendKeyEvent(true, key, false, game)
-        task.delay(hold or 0.05, function()
-            pcall(function() VirtualInput:SendKeyEvent(false, key, false, game) end)
-        end)
-    end)
-end
-
--- ---------- DASH ----------
-local function doDash()
-    local S, Inp, Mov = Hub.Mods.State, Hub.Mods.Input, Hub.Mods.Movement
-    if S then
-        pcall(function()
-            S.infiniteDashUntil = math.huge
-            S.dashCharges = math.max(tonumber(S.dashCharges) or 0, 3)
-        end)
-    end
-    local fired = false
-    if Inp then
-        fired = pcall(function()
-            if Inp.held then Inp.held.Dash = false end
-            Inp.press("Dash")
-        end)
-        task.delay(0.05, function()
-            pcall(function() if Inp.release then Inp.release("Dash") end end)
-        end)
-    end
-    if Mov and type(Mov.tryDash) == "function" then pcall(Mov.tryDash) end
-    if not fired then pressKey(Enum.KeyCode.LeftShift, 0.05) end
-end
-
--- ---------- SKILL ----------
-local function currentAbility()
-    local S, Conf = Hub.Mods.State, Hub.Mods.Config
-    if not S or not Conf then return nil end
-    local ok, slot = pcall(function() return Conf.abilitySlotForRole(S.role) end)
-    if not ok or not slot then return nil end
-    local ok2, ab = pcall(function() return S.loadout and S.loadout[slot] end)
-    return ok2 and ab or nil
-end
-
-local function fireSkillOnce()
-    local Inp = Hub.Mods.Input
-    local ab = currentAbility()
-    local S = Hub.Mods.State
-    if S and ab then
-        pcall(function()
-            if S.ready then S.ready[ab] = 0 end
-            if S.shots then S.shots[ab] = nil end
-        end)
-    end
-    local fired = false
-    if Inp then
-        fired = pcall(function()
-            if Inp.held then Inp.held.Ab2 = false end
-            Inp.press("Ab2")
-        end)
-        task.delay(0.06, function()
-            pcall(function() if Inp.release then Inp.release("Ab2") end end)
-        end)
-    end
-    if not fired and Hub.Flags.KeyFallback then
-        pressKey(Enum.KeyCode.V, 0.05)
-    end
-end
-
--- ---------- REACH / CATCH ----------
-local CFG_KEYS = { "CATCH_RANGE", "CATCH_SLACK", "CATCH_ASSIST_RANGE", "CATCH_CLOSE", "CATCH_VERTICAL", "TOUCH_CATCH_REACH" }
-local CFG_BASE = {}
-do
-    local Conf = Hub.Mods.Config
-    if Conf then
-        for _, k in ipairs(CFG_KEYS) do pcall(function() CFG_BASE[k] = Conf[k] end) end
-    end
-end
-
-local OrigReach
-local function installReachHook()
-    local R, Conf = Hub.Mods.CatchRules, Hub.Mods.Config
-    if Conf and next(CFG_BASE) == nil then
-        for _, k in ipairs(CFG_KEYS) do pcall(function() CFG_BASE[k] = Conf[k] end) end
-    end
-    if R and type(R.reach) == "function" and not OrigReach then
-        OrigReach = R.reach
-        R.reach = function(...)
-            local args = table.pack(...)
-            local r = 0
-            pcall(function() r = OrigReach(table.unpack(args, 1, args.n)) end)
-            if Hub.Flags.ReachHack then return math.max(tonumber(r) or 0, Hub.Flags.Reach) end
-            return r
-        end
-    end
-end
-installReachHook()
-
-Hub.API.ApplyReach = function()
-    local Conf = Hub.Mods.Config
-    if not Conf then
-        Hub.API.Toast("CONFIG NOT FOUND")
-        return
-    end
-    installReachHook()
-    pcall(function()
-        if Hub.Flags.ReachHack then
-            local r = Hub.Flags.Reach
-            for _, k in ipairs(CFG_KEYS) do pcall(function() Conf[k] = r end) end
-            pcall(function() Conf.CATCH_VERTICAL = 400 end)
-        else
-            for k, v in pairs(CFG_BASE) do pcall(function() Conf[k] = v end) end
-        end
-    end)
-end
-
-local netRemote, netTried
-local function getRemote()
-    if netRemote and netRemote.Parent then return netRemote end
-    if netTried then return netRemote end
-    netTried = true
-    local Net = Hub.Mods.Net
-    if Net then
-        for _, k in ipairs({ "Event", "Remote", "RemoteEvent", "event", "Main" }) do
-            local ok, v = pcall(function() return Net[k] end)
-            if ok and typeof(v) == "Instance" and v:IsA("RemoteEvent") then
-                netRemote = v
-                Hub.Status.Remote = true
-                return netRemote
-            end
-        end
-    end
-    pcall(function()
-        for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
-            if d:IsA("RemoteEvent") and (d.Name == "Event" or d.Name:lower() == "net") then
-                netRemote = d
-                Hub.Status.Remote = true
-                break
-            end
-        end
-    end)
-    return netRemote
-end
-
-local function fireCatch(ch)
-    local hrp = myHrp()
-    local thrp = ch and ch:FindFirstChild("HumanoidRootPart")
-    if not hrp or not thrp then return false end
-    local rem = getRemote()
-    if not rem then
-        Hub.API.Toast("REMOTE NOT FOUND")
-        return false
-    end
-    local aid = ch:GetAttribute("AgentId") or 0
-    local cam = getCam()
-    local look = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
-    local flat = Vector3.new(thrp.Position.X - hrp.Position.X, 0, thrp.Position.Z - hrp.Position.Z)
-    local unit
-    if flat.Magnitude > 0.1 then
-        unit = flat.Unit
-    else
-        local l = Vector3.new(look.X, 0, look.Z)
-        unit = l.Magnitude > 0.1 and l.Unit or Vector3.new(0, 0, 1)
-    end
-    local S = Hub.Mods.State
-    local ts = os.clock()
-    pcall(function() if S and type(S.now) == "function" then ts = S.now() end end)
-
-    if Hub.Flags.TeleportCatch then
-        local back = hrp.CFrame
-        pcall(function() hrp.CFrame = thrp.CFrame * CFrame.new(0, 0, 2) end)
-        task.wait(math.clamp(Hub.Flags.TpBack, 0.03, 1))
-        pcall(function() rem:FireServer("catch", aid, unit, ts, thrp.Position) end)
-        task.wait(math.clamp(Hub.Flags.TpBack, 0.03, 1))
-        pcall(function() hrp.CFrame = back end)
-        return true
-    end
-
-    pcall(function() rem:FireServer("catch", aid, unit, ts, hrp.Position) end)
-    return true
-end
-
-local function catchNearestOnce()
-    local range = Hub.Flags.ReachHack and Hub.Flags.Reach or 24
-    local ch = findPrey(range)
-    if ch then
-        return fireCatch(ch)
-    end
-    Hub.API.Toast("NO TARGET IN RANGE")
-    return false
-end
-Hub.API.Catch = catchNearestOnce
-Hub.API.Skill = fireSkillOnce
-
--- ============================================================
---  LOOPS
--- ============================================================
+-- ===================== MAIN LOOP =====================
+local lastDash, lastSkill, lastCatch = 0, 0, 0
 table.insert(Hub.Conns, RunService.RenderStepped:Connect(function()
     if not Hub.Running then return end
-    pcall(updateESP)
-    pcall(updateFOV)
-    pcall(runAimbot)
-    pcall(updateFly)
+    pcall(updateESP); pcall(updateFovCircle); pcall(runAimbot); pcall(updateFly)
+    local now = os.clock()
+    if Hub.Flags.SpamDash and now - lastDash >= Hub.Flags.DashDelay then lastDash = now; pcall(doDash) end
+    if Hub.Flags.SpamSkill and now - lastSkill >= Hub.Flags.SkillDelay then lastSkill = now; pcall(doSkill) end
+    if Hub.Flags.AutoCatch and now - lastCatch >= Hub.Flags.AutoCatchDelay then lastCatch = now; pcall(doCatch) end
 end))
-
-task.spawn(function()
-    while Hub.Running do
-        if Hub.Flags.SpamDash then pcall(doDash) end
-        task.wait(math.clamp(Hub.Flags.DashDelay, 0.01, 1))
-    end
-end)
-
-task.spawn(function()
-    while Hub.Running do
-        if Hub.Flags.SpamSkill then pcall(fireSkillOnce) end
-        task.wait(math.clamp(Hub.Flags.SkillDelay, 0.03, 2))
-    end
-end)
-
-task.spawn(function()
-    while Hub.Running do
-        if Hub.Flags.AutoCatch then pcall(catchNearestOnce) end
-        task.wait(math.clamp(Hub.Flags.AutoCatchDelay, 0.05, 2))
-    end
-end)
-
-task.spawn(function()
-    while Hub.Running do
-        if Hub.Flags.ReachHack then pcall(Hub.API.ApplyReach) end
-        pcall(applyScale)
-        task.wait(0.5)
-    end
-end)
-
 table.insert(Hub.Conns, LocalPlayer.Idled:Connect(function()
-    pcall(function()
-        local vu = game:GetService("VirtualUser")
-        vu:CaptureController()
-        vu:ClickButton2(Vector2.new())
-    end)
+    local vu = game:GetService("VirtualUser")
+    pcall(function() vu:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame) end)
+    task.wait(1)
+    pcall(function() vu:Button2Up(Vector2.new(0,0), workspace.CurrentCamera.CFrame) end)
 end))
 
--- ============================================================
---  QUICK BUTTONS (PC + TOUCH)
--- ============================================================
-local quick = new("Frame", {
-    Name = "QuickButtons",
-    Size = UDim2.new(0, isTouch and 64 or 58, 0, 0),
-    Position = UDim2.new(1, -12, 0.5, 0),
-    AnchorPoint = Vector2.new(1, 0.5),
-    BackgroundTransparency = 1,
-    AutomaticSize = Enum.AutomaticSize.Y,
-}, gui)
-new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, quick)
+-- ===================== UI =====================
+local guiParent = (gethui and gethui()) or game:GetService("CoreGui")
+local ScreenGui = new("ScreenGui", { Name = "VaiperXMod", ResetOnSpawn = false, IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999, Parent = guiParent })
+Hub.ScreenGui = ScreenGui
 
-local function quickBtn(text, color, order)
-    local b = new("TextButton", {
-        Size = UDim2.new(0, isTouch and 60 or 54, 0, isTouch and 60 or 54),
-        BackgroundColor3 = color or C.panel, BackgroundTransparency = 0.2, BorderSizePixel = 0,
-        Text = text, TextColor3 = C.text, Font = Enum.Font.GothamBold,
-        TextSize = isTouch and 12 or 11, LayoutOrder = order,
-    }, quick)
-    new("UICorner", { CornerRadius = UDim.new(1, 0) }, b)
-    new("UIStroke", { Color = C.red, Thickness = 1.5, Transparency = 0.35 }, b)
-    return b
-end
+local isMobile = Hub.Flags.IsMobile
+local WIN_W = isMobile and 340 or 560
+local WIN_H = isMobile and 440 or 460
 
-local function bindHold(btn, onDown, onUp)
-    if not btn then return end
-    btn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            pcall(onDown)
-        end
-    end)
-    btn.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if onUp then pcall(onUp) end
-        end
-    end)
-end
+local Window = new("Frame", { Name = "Main", Size = UDim2.fromOffset(WIN_W, WIN_H),
+    Position = UDim2.new(0.5, -WIN_W/2, 0.5, -WIN_H/2), BackgroundColor3 = C.bg,
+    BorderSizePixel = 0, Visible = false, ZIndex = 20, Parent = ScreenGui })
+corner(Window, 14); stroke(Window, C.red, 1.5, 0.15)
 
-local aimBtn = quickBtn("AIM", C.redDark, 1)
-bindHold(aimBtn,
-    function() Hub.Virtual.Aim = true aimBtn.BackgroundColor3 = C.red end,
-    function() Hub.Virtual.Aim = false aimBtn.BackgroundColor3 = C.redDark end)
+local TitleBar = new("Frame", { Size = UDim2.new(1,0,0,46), BackgroundColor3 = C.panel, BorderSizePixel = 0, ZIndex = 21, Parent = Window })
+corner(TitleBar, 14)
+new("Frame", { Size = UDim2.new(1,0,0,16), Position = UDim2.new(0,0,1,-16), BackgroundColor3 = C.panel, BorderSizePixel = 0, ZIndex = 21, Parent = TitleBar })
 
-local dashBtn = quickBtn("DASH", C.panel, 2)
-bindHold(dashBtn,
-    function() doDash() dashBtn.BackgroundColor3 = C.red end,
-    function() dashBtn.BackgroundColor3 = C.panel end)
+local TitleLogo = new("ImageLabel", { Size = UDim2.fromOffset(32,32), Position = UDim2.fromOffset(9,7),
+    BackgroundColor3 = C.redDark, Image = LOGO or "", ScaleType = Enum.ScaleType.Crop, ZIndex = 22, Parent = TitleBar })
+corner(TitleLogo, 16); stroke(TitleLogo, C.red, 1, 0.3)
+local TitleLogoFb = new("TextLabel", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Text = "VX",
+    TextColor3 = C.red, Font = Enum.Font.GothamBold, TextSize = 12, Visible = (LOGO == nil), ZIndex = 23, Parent = TitleLogo })
 
-local skillBtn = quickBtn("SKILL", C.panel, 3)
-bindHold(skillBtn,
-    function() fireSkillOnce() skillBtn.BackgroundColor3 = C.red end,
-    function() skillBtn.BackgroundColor3 = C.panel end)
+new("TextLabel", { Size = UDim2.new(1,-150,1,0), Position = UDim2.fromOffset(48,0), BackgroundTransparency = 1,
+    Text = "VAIPERXMOD // CYBER RED", TextColor3 = C.red, Font = Enum.Font.GothamBold, TextSize = 14,
+    TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 22, Parent = TitleBar })
 
-local flyBtn = quickBtn("FLY", C.panel, 4)
-local flyUp   = quickBtn("^", C.panel2, 6)
-local flyDown = quickBtn("v", C.panel2, 7)
-flyUp.Visible, flyDown.Visible = false, false
+local CloseBtn = new("TextButton", { Size = UDim2.fromOffset(30,30), Position = UDim2.new(1,-38,0,8),
+    BackgroundColor3 = C.redDark, Text = "X", TextColor3 = C.text, Font = Enum.Font.GothamBold,
+    TextSize = 14, ZIndex = 22, Parent = TitleBar })
+corner(CloseBtn, 8)
+CloseBtn.MouseButton1Click:Connect(function() Window.Visible = false end)
 
-bindHold(flyBtn, function()
-    Hub.Flags.Fly = not Hub.Flags.Fly
-    flyBtn.BackgroundColor3 = Hub.Flags.Fly and C.red or C.panel
-    flyUp.Visible, flyDown.Visible = Hub.Flags.Fly, Hub.Flags.Fly
-    if Hub.API.paint_Fly then Hub.API.paint_Fly() end
+local MinBtn = new("TextButton", { Size = UDim2.fromOffset(30,30), Position = UDim2.new(1,-72,0,8),
+    BackgroundColor3 = C.panel2, Text = "_", TextColor3 = C.text, Font = Enum.Font.GothamBold,
+    TextSize = 14, ZIndex = 22, Parent = TitleBar })
+corner(MinBtn, 8)
+
+local winDrag, winStart, winMouse = false, nil, nil
+TitleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        winDrag = true; winStart = Window.Position; winMouse = input.Position
+    end
 end)
-
-bindHold(flyUp,
-    function() Hub.Virtual.Up = true flyUp.BackgroundColor3 = C.red end,
-    function() Hub.Virtual.Up = false flyUp.BackgroundColor3 = C.panel2 end)
-
-bindHold(flyDown,
-    function() Hub.Virtual.Down = true flyDown.BackgroundColor3 = C.red end,
-    function() Hub.Virtual.Down = false flyDown.BackgroundColor3 = C.panel2 end)
-
-local tagBtn = quickBtn("TAG", C.panel, 8)
-bindHold(tagBtn,
-    function() catchNearestOnce() tagBtn.BackgroundColor3 = C.red end,
-    function() tagBtn.BackgroundColor3 = C.panel end)
-
-local menuBtn = quickBtn("UI", C.panel2, 9)
-bindHold(menuBtn, function()
-    setMinimized(main.Visible)
-end)
-
-table.insert(Hub.Conns, RunService.RenderStepped:Connect(function()
-    if quick then quick.Visible = Hub.Flags.QuickButtons and Hub.Running end
+table.insert(Hub.Conns, UIS.InputChanged:Connect(function(input)
+    if winDrag and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - winMouse
+        Window.Position = UDim2.new(winStart.X.Scale, winStart.X.Offset + d.X, winStart.Y.Scale, winStart.Y.Offset + d.Y)
+    end
+end))
+table.insert(Hub.Conns, UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then winDrag = false end
 end))
 
--- ============================================================
---  STOP
--- ============================================================
+local TabBar = new("ScrollingFrame", { Size = UDim2.new(1,-16,0,34), Position = UDim2.fromOffset(8,50),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
+    ScrollingDirection = Enum.ScrollingDirection.X, CanvasSize = UDim2.new(0,0,0,0),
+    AutomaticCanvasSize = Enum.AutomaticSize.X, ZIndex = 22, Parent = Window })
+new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0,6),
+    SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Parent = TabBar })
+
+local Pages = new("Frame", { Size = UDim2.new(1,-16,1,-96), Position = UDim2.fromOffset(8,88),
+    BackgroundTransparency = 1, ZIndex = 21, Parent = Window })
+
+local Tabs = { buttons = {}, pages = {} }
+local function selectTab(name)
+    for n, p in pairs(Tabs.pages) do p.Visible = (n == name) end
+    for n, b in pairs(Tabs.buttons) do
+        local act = (n == name)
+        b.BackgroundColor3 = act and C.red or C.panel2
+        b.TextColor3 = act and Color3.fromRGB(255,255,255) or C.dim
+    end
+end
+local function makeTab(name, order)
+    local btn = new("TextButton", { Size = UDim2.fromOffset(isMobile and 76 or 86, 28), BackgroundColor3 = C.panel2,
+        Text = name, TextColor3 = C.dim, Font = Enum.Font.GothamBold, TextSize = 11,
+        LayoutOrder = order, AutoButtonColor = false, ZIndex = 22, Parent = TabBar })
+    corner(btn, 7)
+    local page = new("ScrollingFrame", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 3, ScrollBarImageColor3 = C.red, CanvasSize = UDim2.new(0,0,0,0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+        Visible = false, ZIndex = 22, Parent = Pages })
+    new("UIListLayout", { Padding = UDim.new(0,6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page })
+    new("UIPadding", { PaddingRight = UDim.new(0,6), PaddingBottom = UDim.new(0,10), Parent = page })
+    btn.MouseButton1Click:Connect(function() selectTab(name) end)
+    Tabs.buttons[name] = btn; Tabs.pages[name] = page
+    return page
+end
+
+local function addToggle(page, label, flag, cb)
+    local row = new("Frame", { Size = UDim2.new(1,0,0,38), BackgroundColor3 = C.panel2, BorderSizePixel = 0,
+        LayoutOrder = nextOrder(), ZIndex = 23, Parent = page })
+    corner(row, 8)
+    new("TextLabel", { Size = UDim2.new(1,-76,1,0), Position = UDim2.fromOffset(12,0), BackgroundTransparency = 1,
+        Text = label, TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 24, Parent = row })
+    local on = Hub.Flags[flag] and true or false
+    local btn = new("TextButton", { Size = UDim2.fromOffset(54,24), Position = UDim2.new(1,-64,0.5,-12),
+        BackgroundColor3 = on and C.red or C.panel, Text = on and "ON" or "OFF", TextColor3 = C.text,
+        Font = Enum.Font.GothamBold, TextSize = 11, AutoButtonColor = false, ZIndex = 24, Parent = row })
+    corner(btn, 6)
+    btn.MouseButton1Click:Connect(function()
+        Hub.Flags[flag] = not Hub.Flags[flag]
+        local v = Hub.Flags[flag]
+        btn.BackgroundColor3 = v and C.red or C.panel
+        btn.Text = v and "ON" or "OFF"
+        if flag == "ReachHack" then applyReach() end
+        if cb then pcall(cb, v) end
+    end)
+end
+
+local function addSlider(page, label, flag, min, max, step, cb)
+    local row = new("Frame", { Size = UDim2.new(1,0,0,50), BackgroundColor3 = C.panel2, BorderSizePixel = 0,
+        LayoutOrder = nextOrder(), ZIndex = 23, Parent = page })
+    corner(row, 8)
+    local dec = step < 0.1 and 2 or 0
+    local function fmt(v) if dec > 0 then return string.format("%." .. dec .. "f", v) end return tostring(math.floor(v+0.5)) end
+    local lbl = new("TextLabel", { Size = UDim2.new(1,-24,0,22), Position = UDim2.fromOffset(12,2), BackgroundTransparency = 1,
+        Text = label .. ": " .. fmt(Hub.Flags[flag] or min), TextColor3 = C.text, Font = Enum.Font.GothamMedium,
+        TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 24, Parent = row })
+    local bar = new("Frame", { Size = UDim2.new(1,-24,0,12), Position = UDim2.new(0,12,1,-18),
+        BackgroundColor3 = C.panel, BorderSizePixel = 0, ZIndex = 24, Parent = row })
+    corner(bar, 6)
+    local fill = new("Frame", { Size = UDim2.new(math.clamp(((Hub.Flags[flag] or min)-min)/math.max(max-min,1),0,1),0,1,0),
+        BackgroundColor3 = C.red, BorderSizePixel = 0, ZIndex = 25, Parent = bar })
+    corner(fill, 6)
+    local dragging = false
+    local function setFromX(x)
+        local rel = math.clamp((x - bar.AbsolutePosition.X)/math.max(bar.AbsoluteSize.X,1), 0, 1)
+        local val = math.clamp(math.floor((min + (max-min)*rel)/step + 0.5)*step, min, max)
+        Hub.Flags[flag] = val
+        fill.Size = UDim2.new(rel,0,1,0)
+        lbl.Text = label .. ": " .. fmt(val)
+        if flag == "Reach" then applyReach() end
+        if cb then pcall(cb, val) end
+    end
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; setFromX(input.Position.X)
+        end
+    end)
+    table.insert(Hub.Conns, UIS.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then setFromX(input.Position.X) end
+    end))
+    table.insert(Hub.Conns, UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end))
+end
+
+local function addButton(page, label, cb)
+    local btn = new("TextButton", { Size = UDim2.new(1,0,0,40), BackgroundColor3 = C.redDark, Text = label,
+        TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 13, AutoButtonColor = false,
+        LayoutOrder = nextOrder(), ZIndex = 23, Parent = page })
+    corner(btn, 8); stroke(btn, C.red, 1, 0.45)
+    btn.MouseButton1Click:Connect(function() pcall(cb) end)
+end
+
+local function addChoice(page, label, flag, options, cb)
+    local row = new("Frame", { Size = UDim2.new(1,0,0,38), BackgroundColor3 = C.panel2, BorderSizePixel = 0,
+        LayoutOrder = nextOrder(), ZIndex = 23, Parent = page })
+    corner(row, 8)
+    new("TextLabel", { Size = UDim2.new(1,-110,1,0), Position = UDim2.fromOffset(12,0), BackgroundTransparency = 1,
+        Text = label, TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 24, Parent = row })
+    local btn = new("TextButton", { Size = UDim2.fromOffset(92,24), Position = UDim2.new(1,-100,0.5,-12),
+        BackgroundColor3 = C.panel, Text = tostring(Hub.Flags[flag]), TextColor3 = C.redSoft,
+        Font = Enum.Font.GothamBold, TextSize = 11, AutoButtonColor = false, ZIndex = 24, Parent = row })
+    corner(btn, 6)
+    local idx = 1
+    for i, v in ipairs(options) do if tostring(v) == tostring(Hub.Flags[flag]) then idx = i break end end
+    btn.MouseButton1Click:Connect(function()
+        idx = idx % #options + 1
+        Hub.Flags[flag] = options[idx]
+        btn.Text = tostring(options[idx])
+        if cb then pcall(cb, options[idx]) end
+    end)
+end
+
+local function addLabel(page, text)
+    return new("TextLabel", { Size = UDim2.new(1,0,0,24), BackgroundTransparency = 1, Text = text,
+        TextColor3 = C.dim, Font = Enum.Font.Gotham, TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
+        LayoutOrder = nextOrder(), ZIndex = 23, Parent = page })
+end
+
+local Orb, OrbFallback
+local orbSize = isMobile and 68 or 62
+
+local tCombat = makeTab("COMBAT", 1)
+addToggle(tCombat, "Aimbot (ล็อกเป้า)", "Aim")
+addChoice(tCombat, "Aim Part", "AimPart", { "Head", "HumanoidRootPart" })
+addSlider(tCombat, "Aimbot FOV", "FOV", 20, 500, 5)
+addSlider(tCombat, "Smooth (น้อย=เร็ว)", "Smooth", 0.05, 1, 0.05)
+addToggle(tCombat, "Show FOV Circle", "FovCircle")
+addToggle(tCombat, "Silent Aim", "SilentAim")
+addSlider(tCombat, "Silent FOV", "SilentFOV", 1, 90, 1)
+
+local tVisual = makeTab("VISUAL", 2)
+addToggle(tVisual, "ESP เปิด/ปิด", "ESP")
+addToggle(tVisual, "ESP Box", "ESPBox")
+addToggle(tVisual, "ESP Name", "ESPName")
+addToggle(tVisual, "ESP Health", "ESPHealth")
+addToggle(tVisual, "ESP Distance", "ESPDist")
+addToggle(tVisual, "ESP Tracer", "ESPTracer")
+addToggle(tVisual, "ESP Head Circle", "ESPHead")
+addSlider(tVisual, "Max Distance", "MaxDist", 100, 3000, 50)
+
+local tHit = makeTab("HITBOX", 3)
+addToggle(tHit, "Reach / Hitbox", "ReachHack")
+addSlider(tHit, "Reach (studs)", "Reach", 20, 400, 5)
+addToggle(tHit, "Spoof Position", "SpoofPos")
+addToggle(tHit, "Auto Catch", "AutoCatch")
+addSlider(tHit, "Catch Delay", "AutoCatchDelay", 0.05, 1, 0.05)
+addButton(tHit, "Test Catch", function() doCatch() end)
+
+local tMove = makeTab("MOVE", 4)
+addToggle(tMove, "Fly", "Fly")
+addSlider(tMove, "Fly Speed", "FlySpeed", 20, 500, 10)
+addToggle(tMove, "Spam Dash", "SpamDash")
+addSlider(tMove, "Dash Delay", "DashDelay", 0.02, 0.6, 0.01)
+
+local tAb = makeTab("ABILITY", 5)
+addToggle(tAb, "Spam Skill (V)", "SpamSkill")
+addSlider(tAb, "Skill Delay", "SkillDelay", 0.02, 1, 0.02)
+addChoice(tAb, "Skill Action", "SkillAction", SKILL_CANDIDATES)
+addButton(tAb, "Test Skill", function() doSkill() end)
+addButton(tAb, "Test Dash", function() doDash() end)
+
+local tSetup = makeTab("SETUP", 6)
+addLabel(tSetup, string.format("Device: %s | Drawing: %s | RayHook: %s",
+    Hub.Flags.Device, HAS_DRAWING and "OK" or "fallback", tostring(Hub.RayHooked)))
+local logoLbl = addLabel(tSetup, "Logo: " .. tostring(LOGO_SRC) .. (LOGO and " (loaded)" or " (none)"))
+addLabel(tSetup, "Modules — Config:" .. (Config and "OK" or "-") .. " Net:" .. (Net and "OK" or "-") ..
+    " State:" .. (State and "OK" or "-") .. " Input:" .. (Input and "OK" or "-"))
+addToggle(tSetup, "Quick Buttons (มือถือ)", "QuickBar")
+addButton(tSetup, "Reload Logo", function()
+    local nl, src = loadLogo(true)
+    if nl then
+        LOGO = nl; Hub.Logo = nl; Hub.LogoSrc = src
+        TitleLogo.Image = nl; TitleLogoFb.Visible = false
+        if Orb then Orb.Image = nl end
+        if OrbFallback then OrbFallback.Visible = false end
+        logoLbl.Text = "Logo: reloaded OK (" .. tostring(src) .. ")"
+    else
+        logoLbl.Text = "Logo FAILED: " .. tostring(src)
+    end
+end)
+addButton(tSetup, "Destroy UI", function() if getgenv().VaiperX then pcall(getgenv().VaiperX.Stop) end end)
+
+Orb = new("ImageButton", { Name = "VXOrb", Size = UDim2.fromOffset(orbSize, orbSize),
+    Position = UDim2.fromOffset(16, 200), BackgroundColor3 = C.panel, Image = LOGO or "",
+    ScaleType = Enum.ScaleType.Crop, AutoButtonColor = false, ZIndex = 60, Parent = ScreenGui })
+corner(Orb, math.floor(orbSize/2)); stroke(Orb, C.red, 2, 0)
+OrbFallback = new("TextLabel", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Text = "VX",
+    TextColor3 = C.red, Font = Enum.Font.GothamBold, TextSize = 18, Visible = (LOGO == nil), ZIndex = 61, Parent = Orb })
+
+local orbDrag, orbStart, orbMouse, orbMoved = false, nil, nil, 0
+Orb.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        orbDrag = true; orbMoved = 0; orbStart = Orb.Position; orbMouse = input.Position
+    end
+end)
+table.insert(Hub.Conns, UIS.InputChanged:Connect(function(input)
+    if orbDrag and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - orbMouse
+        orbMoved = math.max(orbMoved, math.abs(d.X) + math.abs(d.Y))
+        Orb.Position = UDim2.new(orbStart.X.Scale, orbStart.X.Offset + d.X, orbStart.Y.Scale, orbStart.Y.Offset + d.Y)
+    end
+end))
+table.insert(Hub.Conns, UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if orbDrag and orbMoved < 10 then Window.Visible = not Window.Visible end
+        orbDrag = false
+    end
+end))
+
+local QuickBar = new("Frame", { Name = "QuickBar", Size = UDim2.new(1,-24,0,48),
+    Position = UDim2.new(0,12,1,-62), BackgroundTransparency = 1, Visible = Hub.Flags.QuickBar, ZIndex = 40, Parent = ScreenGui })
+local QuickScroll = new("ScrollingFrame", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, BorderSizePixel = 0,
+    ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X, CanvasSize = UDim2.new(0,0,0,0),
+    AutomaticCanvasSize = Enum.AutomaticSize.X, ZIndex = 41, Parent = QuickBar })
+new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0,6),
+    SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Parent = QuickScroll })
+
+local function quickToggle(label, flag)
+    local b = new("TextButton", { Size = UDim2.fromOffset(isMobile and 66 or 62, 44), BackgroundColor3 = C.panel2,
+        Text = label, TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 11,
+        AutoButtonColor = false, ZIndex = 42, Parent = QuickScroll })
+    corner(b, 10); stroke(b, C.red, 1, 0.5)
+    b.MouseButton1Click:Connect(function()
+        Hub.Flags[flag] = not Hub.Flags[flag]
+        b.BackgroundColor3 = Hub.Flags[flag] and C.red or C.panel2
+        if flag == "ReachHack" then applyReach() end
+    end)
+end
+local function quickHold(label, key)
+    local b = new("TextButton", { Size = UDim2.fromOffset(isMobile and 66 or 62, 44), BackgroundColor3 = C.panel2,
+        Text = label, TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 11,
+        AutoButtonColor = false, ZIndex = 42, Parent = QuickScroll })
+    corner(b, 10); stroke(b, C.red, 1, 0.5)
+    b.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            Hub.Virtual[key] = true; b.BackgroundColor3 = C.red
+        end
+    end)
+    local function off() Hub.Virtual[key] = false; b.BackgroundColor3 = C.panel2 end
+    b.InputEnded:Connect(off)
+    table.insert(Hub.Conns, UIS.InputEnded:Connect(off))
+end
+quickToggle("AIM", "Aim")
+quickToggle("DASH", "SpamDash")
+quickToggle("SKILL", "SpamSkill")
+quickToggle("FLY", "Fly")
+quickHold("UP", "Up")
+quickHold("DOWN", "Down")
+quickToggle("CATCH", "AutoCatch")
+local uiBtn = new("TextButton", { Size = UDim2.fromOffset(isMobile and 66 or 62, 44), BackgroundColor3 = C.panel2,
+    Text = "UI", TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 11,
+    AutoButtonColor = false, ZIndex = 42, Parent = QuickScroll })
+corner(uiBtn, 10); stroke(uiBtn, C.red, 1, 0.5)
+uiBtn.MouseButton1Click:Connect(function() Window.Visible = not Window.Visible end)
+
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    Pages.Visible = not minimized
+    TabBar.Visible = not minimized
+    Window.Size = minimized and UDim2.fromOffset(WIN_W, 46) or UDim2.fromOffset(WIN_W, WIN_H)
+    MinBtn.Text = minimized and "+" or "_"
+end)
+
 function Hub.Stop()
     Hub.Running = false
     for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
     Hub.Conns = {}
-    stopFly()
-    clearDrawings()
-    if SA and OrigCaliber then pcall(function() SA._setCaliber = OrigCaliber end) end
-    local R = Hub.Mods.CatchRules
-    if R and OrigReach then pcall(function() R.reach = OrigReach end) end
-    Hub.Flags.ReachHack = false
-    pcall(Hub.API.ApplyReach)
-    pcall(function() gui:Destroy() end)
-    if getgenv().VaiperX == Hub then getgenv().VaiperX = nil end
-    print("[VAIPERXMOD] stopped")
+    stopFly(); clearDrawings()
+    if Config then pcall(function() for k, v in pairs(CFG_BASE) do if v ~= nil then Config[k] = v end end end) end
+    pcall(function() ScreenGui:Destroy() end)
 end
 
-pcall(function()
-    print(string.format("[VAIPERXMOD] v4.0 ready | device=%s | targets=%d | drawing=%s",
-        DEVICE, #CollectionService:GetTagged("FluxAgent"), tostring(hasDrawing)))
+installSilentAim()
+Hub.RayHooked = silentHooked
+selectTab("COMBAT")
+Window.Visible = true
+
+task.spawn(function()
+    task.wait(0.8)
+    local loaded = TitleLogo.IsLoaded
+    if not loaded and LOGO then
+        local nl, src = loadLogo(true)
+        if nl then
+            LOGO = nl; Hub.Logo = nl; Hub.LogoSrc = src
+            TitleLogo.Image = nl; Orb.Image = nl
+            TitleLogoFb.Visible = false; OrbFallback.Visible = false
+            task.wait(1.5)
+            loaded = TitleLogo.IsLoaded
+            logoLbl.Text = "Logo: retry " .. (loaded and "OK" or "FAILED")
+        end
+    end
+    print(string.format("[VX v7] dev=%s drawing=%s rayhook=%s logo=%s loaded=%s agents=%d cfg=%s net=%s",
+        Hub.Flags.Device, tostring(HAS_DRAWING), tostring(silentHooked), tostring(LOGO_SRC),
+        tostring(loaded), #getAgents(), tostring(Config ~= nil), tostring(Net ~= nil)))
 end)
-return "VAIPERXMOD v4.0 MENU OPEN"
